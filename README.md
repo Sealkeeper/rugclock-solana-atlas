@@ -1,4 +1,6 @@
-# RugClock Atlas — Live Solana Long-Tail Survival & Wash-Trading Research
+﻿# RugClock Atlas — Live Solana Long-Tail Survival & Wash-Trading Research
+
+[![Live API & Engine CI](https://github.com/Sealkeeper/rugclock-solana-atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/Sealkeeper/rugclock-solana-atlas/actions/workflows/ci.yml)
 
 > **Superteam × CoinGecko `Long Tail` Solana Hackathon — Analytics, Data & Media Track**
 > **Live Interactive Editorial App**: **[https://sealkeeper.github.io/rugclock-solana-atlas/](https://sealkeeper.github.io/rugclock-solana-atlas/)**
