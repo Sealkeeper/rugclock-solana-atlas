@@ -1,0 +1,23 @@
+{
+  "name": "rugclock-solana-atlas",
+  "version": "1.0.0",
+  "description": "RugClock — Live Solana Long-Tail Survival, Wash-Trading & Liquidity Gini Atlas powered by CoinGecko Onchain API & Solana Mainnet RPC.",
+  "type": "module",
+  "main": "atlas_analytics.mjs",
+  "scripts": {
+    "test": "node test.mjs"
+  },
+  "keywords": [
+    "solana",
+    "coingecko",
+    "analytics",
+    "data-journalism",
+    "wash-trading",
+    "gini",
+    "superteam"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
