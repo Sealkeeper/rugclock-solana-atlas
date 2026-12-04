@@ -22,6 +22,19 @@ Every day, thousands of long-tail tokens launch on Solana. Crypto Twitter celebr
 
 ---
 
+## System Architecture
+
+```mermaid
+flowchart LR
+  CG1["CoinGecko /new_pools"] --> STAT["Cross-Sectional Stats Engine (Survival Multiple / Gini / Wash Rate)"]
+  CG2["CoinGecko /trending_pools"] --> STAT
+  SOL["Solana Mainnet RPC (TPS / Epoch / Parallel SPL Mint Audit)"] --> STAT
+  STAT --> VIZ["FT-Style Interactive Atlas (Log-Log Scatter + Lorenz Curve)"]
+  VIZ --> EXP["1-Click 1200x675 X Infographic PNG + Live CSV Export"]
+```
+
+---
+
 ## How CoinGecko API is Used
 
 RugClock samples two live Solana cohorts concurrently from the **CoinGecko Onchain API** (`https://pro-api.coingecko.com/api/v3/onchain` via optional `COINGECKO_API_KEY`, with automatic zero-config fallback to public **GeckoTerminal v2 API** `https://api.geckoterminal.com/api/v2`):
