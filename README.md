@@ -4,6 +4,7 @@
 
 > **Superteam × CoinGecko `Long Tail` Solana Hackathon — Analytics, Data & Media Track**
 > **Live Interactive Editorial App**: **[https://sealkeeper.github.io/rugclock-solana-atlas/](https://sealkeeper.github.io/rugclock-solana-atlas/)**
+> **Video Demo (28s Narrated Walkthrough)**: **[https://youtu.be/zMlQ7Ltby9Y](https://youtu.be/zMlQ7Ltby9Y)** ([Backup HD Web Player](https://sealkeeper.github.io/rugclock-solana-atlas/demo.html))
 > **Data Attribution**: Live Solana DEX pool cohorts & turnover telemetry powered by **[CoinGecko API](https://www.coingecko.com/en/api)** & GeckoTerminal.
 
 ![RugClock Atlas Live Editorial View](docs/atlas-hero.png)
