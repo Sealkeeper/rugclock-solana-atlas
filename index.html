@@ -135,6 +135,13 @@
     }
     .c-new { background: var(--red-soft); color: var(--red); }
     .c-trend { background: var(--navy-soft); color: var(--navy); }
+    .view-tabs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .view-tab {
+      background: #fffdf9; color: var(--ink); border: 1px solid var(--rule);
+      padding: 5px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+    }
+    .view-tab:hover { border-color: var(--ink); }
+    .view-tab.active { background: var(--ink); color: #fff; border-color: var(--ink); }
 
     footer {
       border-top: 2px solid var(--ink);
@@ -243,7 +250,15 @@
           <div class="chart-kicker">FIGURE 4 · LIVE AUDIT SAMPLE</div>
           <div class="chart-title">Top Extreme Turnover &amp; Liquidity Outliers (Live Sample)</div>
         </div>
-        <span style="font-size:12px;color:var(--muted);" id="sampleTimestamp">Updating...</span>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div class="view-tabs" id="tableViewTabs">
+            <button class="view-tab active" data-view="all">All Cohorts</button>
+            <button class="view-tab" data-view="new">New Launches</button>
+            <button class="view-tab" data-view="trending">Surviving Trending</button>
+            <button class="view-tab" data-view="wash">Wash-Churn ≥15x</button>
+          </div>
+          <span style="font-size:12px;color:var(--muted);" id="sampleTimestamp">Updating...</span>
+        </div>
       </div>
       <div style="overflow-x:auto;">
         <table>
@@ -275,7 +290,18 @@
 
   <script>
     const CG_BASE = "https://api.geckoterminal.com/api/v2";
-    const SOLANA_RPCS = ["https://solana-rpc.publicnode.com", "https://api.mainnet-beta.solana.com"];
+    const SOLANA_RPCS = ["https://solana-rpc.publicnode.com"];
+    const SHARED_TREND_KEY = "sealkeeper_cg_sol_trending_v1";
+    const SHARED_NEW_KEY = "sealkeeper_cg_sol_new_v1";
+    const SHARED_COOLDOWN_KEY = "sealkeeper_gt_cooldown_until";
+    let activeTableView = "all";
+
+    function getSharedCooldown() {
+      try { return Number(localStorage.getItem(SHARED_COOLDOWN_KEY) || 0); } catch { return 0; }
+    }
+    function setSharedCooldown(ms = 35000) {
+      try { localStorage.setItem(SHARED_COOLDOWN_KEY, String(Date.now() + ms)); } catch {}
+    }
 
     const FALLBACK_TREND = [
       { cohort: "trending", name: "TRUMP / USDC", dex: "METEORA", liquidityUsd: 3820000, volume24hUsd: 3910000, volToLiq: 1.02, change24h: 6.1, buySharePct: 53.2, ageHours: 1620, baseMint: "" },
@@ -362,49 +388,83 @@
 
     async function loadAtlas() {
       document.getElementById("liveBadge").textContent = "● Sampling CoinGecko + Solana Mainnet...";
-      let trending = [], fresh = [], liveCg = true;
+      let trending = [], fresh = [], liveTrend = false, liveNew = false;
+      let j1 = null, j2 = null;
+
       try {
-        let j1 = null, j2 = null;
-        const SHARED_TREND_KEY = "sealkeeper_cg_sol_trending_v1";
+        const cached = JSON.parse(localStorage.getItem("rc_cg_atlas_v1") || "null");
+        if (cached && Date.now() - cached.ts < 120000 && Array.isArray(cached.trending) && Array.isArray(cached.fresh) && cached.trending.length && cached.fresh.length) {
+          j1 = { data: cached.trending };
+          j2 = { data: cached.fresh };
+        } else {
+          const sharedT = JSON.parse(localStorage.getItem(SHARED_TREND_KEY) || "null");
+          if (sharedT && Date.now() - sharedT.ts < 120000 && Array.isArray(sharedT.data) && sharedT.data.length) {
+            j1 = { data: sharedT.data };
+          }
+          const sharedN = JSON.parse(localStorage.getItem(SHARED_NEW_KEY) || "null");
+          if (sharedN && Date.now() - sharedN.ts < 120000 && Array.isArray(sharedN.data) && sharedN.data.length) {
+            j2 = { data: sharedN.data };
+          }
+        }
+      } catch {}
+
+      let fetchedFirstNow = false;
+      if (!j1 && Date.now() >= getSharedCooldown()) {
         try {
-          const cached = JSON.parse(localStorage.getItem("rc_cg_atlas_v1") || "null");
-          if (cached && Date.now() - cached.ts < 90000 && Array.isArray(cached.trending) && Array.isArray(cached.fresh)) {
-            j1 = { data: cached.trending };
-            j2 = { data: cached.fresh };
-          } else {
-            const shared = JSON.parse(localStorage.getItem(SHARED_TREND_KEY) || "null");
-            if (shared && Date.now() - shared.ts < 90000 && Array.isArray(shared.data) && shared.data.length) {
-              j1 = { data: shared.data };
+          const r1 = await fetch(`${CG_BASE}/networks/solana/trending_pools?page=1`);
+          if (!r1.ok) {
+            if (r1.status === 429) setSharedCooldown(35000);
+            throw new Error("HTTP " + r1.status);
+          }
+          j1 = await r1.json();
+          fetchedFirstNow = true;
+          if (Array.isArray(j1.data) && j1.data.length) {
+            try { localStorage.setItem(SHARED_TREND_KEY, JSON.stringify({ ts: Date.now(), data: j1.data })); } catch {}
+          }
+        } catch {
+          setSharedCooldown(35000);
+        }
+      }
+
+      if (!j2 && Date.now() >= getSharedCooldown()) {
+        try {
+          if (fetchedFirstNow) await new Promise(res => setTimeout(res, 2200));
+          if (Date.now() >= getSharedCooldown()) {
+            const r2 = await fetch(`${CG_BASE}/networks/solana/new_pools?page=1`);
+            if (!r2.ok) {
+              if (r2.status === 429) setSharedCooldown(35000);
+              throw new Error("HTTP " + r2.status);
+            }
+            j2 = await r2.json();
+            if (Array.isArray(j2.data) && j2.data.length) {
+              try { localStorage.setItem(SHARED_NEW_KEY, JSON.stringify({ ts: Date.now(), data: j2.data })); } catch {}
             }
           }
-        } catch {}
-        if (!j1) {
-          const r1 = await fetch(`${CG_BASE}/networks/solana/trending_pools?page=1`);
-          if (!r1.ok) throw new Error("Rate limit");
-          j1 = await r1.json();
-          try {
-            if (Array.isArray(j1.data) && j1.data.length) {
-              localStorage.setItem(SHARED_TREND_KEY, JSON.stringify({ ts: Date.now(), data: j1.data }));
-            }
-          } catch {}
-          await new Promise(res => setTimeout(res, 1800));
+        } catch {
+          setSharedCooldown(35000);
         }
-        if (!j2) {
-          const r2 = await fetch(`${CG_BASE}/networks/solana/new_pools?page=1`);
-          if (!r2.ok) throw new Error("Rate limit");
-          j2 = await r2.json();
-          try {
-            localStorage.setItem("rc_cg_atlas_v1", JSON.stringify({ ts: Date.now(), trending: j1.data || [], fresh: j2.data || [] }));
-          } catch {}
-        }
-        trending = (j1.data || []).map(x => parsePool(x, "trending"));
-        fresh = (j2.data || []).map(x => parsePool(x, "new"));
-        if (!trending.length || !fresh.length) throw new Error("Empty");
-      } catch {
-        liveCg = false;
+      }
+
+      if (Array.isArray(j1?.data) && j1.data.length) {
+        trending = j1.data.map(x => parsePool(x, "trending"));
+        liveTrend = true;
+      } else {
         trending = FALLBACK_TREND;
+      }
+
+      if (Array.isArray(j2?.data) && j2.data.length) {
+        fresh = j2.data.map(x => parsePool(x, "new"));
+        liveNew = true;
+      } else {
         fresh = FALLBACK_NEW;
       }
+
+      if (liveTrend && liveNew) {
+        try {
+          localStorage.setItem("rc_cg_atlas_v1", JSON.stringify({ ts: Date.now(), trending: j1.data, fresh: j2.data }));
+        } catch {}
+      }
+      const liveCg = liveTrend || liveNew;
 
       const [epoch, perf] = await Promise.all([
         rpc("getEpochInfo"),
@@ -416,14 +476,13 @@
         if (valid.length) liveTps = Math.round(valid.reduce((a, b) => a + b.numTransactions / b.samplePeriodSecs, 0) / valid.length);
       }
 
-      const mints = [...new Set(fresh.map(p => p.baseMint).filter(m => m && m.length >= 32))].slice(0, 8);
+      const mints = [...new Set([...fresh, ...trending].map(p => p.baseMint).filter(m => m && m.length >= 32))].slice(0, 8);
       let auditedMints = 0, activeAuthCount = 0;
       if (mints.length) {
-        const accts = await Promise.all(
-          mints.map(m => rpc("getAccountInfo", [m, { encoding: "jsonParsed" }]))
-        );
-        for (const r of accts) {
-          const info = r?.value?.data?.parsed?.info;
+        const batch = await rpc("getMultipleAccounts", [mints, { encoding: "jsonParsed" }]);
+        const list = Array.isArray(batch?.value) ? batch.value : [];
+        for (const acct of list) {
+          const info = acct?.data?.parsed?.info;
           if (!info) continue;
           auditedMints++;
           if (info.mintAuthority || info.freezeAuthority) activeAuthCount++;
@@ -488,7 +547,7 @@
         <p><b>Winner-Take-All Concentration:</b> Trending pool liquidity posts a live Gini coefficient of <b>${s.gini.toFixed(2)}</b>, with the top 20% of pools capturing <b>${s.top20SharePct}%</b> of all available liquidity.${s.auditedMints ? ` On-chain via Solana Mainnet <code>getAccountInfo</code>, <b>${s.auditedMints - s.activeAuthCount} of ${s.auditedMints}</b> freshly launched SPL mints have renounced Mint &amp; Freeze authorities.` : ""}</p>
       `;
 
-      document.getElementById("sampleTimestamp").textContent = `Updated ${new Date().toLocaleTimeString("en-US", { hour12: false })} UTC+8`;
+      document.getElementById("sampleTimestamp").textContent = `Updated ${new Date().toISOString().slice(11, 19)} UTC`;
 
       drawScatter();
       drawLorenz();
@@ -640,9 +699,18 @@
 
     function renderTable() {
       const tbody = document.getElementById("outlierTable");
-      const combined = [...state.trending, ...state.fresh]
+      let source = [...state.trending, ...state.fresh];
+      if (activeTableView === "new") source = [...state.fresh];
+      else if (activeTableView === "trending") source = [...state.trending];
+      else if (activeTableView === "wash") source = source.filter(p => p.volToLiq >= 15);
+
+      const combined = source
         .sort((a, b) => b.volToLiq - a.volToLiq)
-        .slice(0, 10);
+        .slice(0, 12);
+      if (!combined.length) {
+        tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:16px;">No pools in current sample match this filter view.</td></tr>`;
+        return;
+      }
       tbody.innerHTML = combined.map(p => `
         <tr>
           <td><span class="cohort-pill ${p.cohort === 'new' ? 'c-new' : 'c-trend'}">${p.cohort === 'new' ? 'NEW' : 'TRENDING'}</span></td>
@@ -705,6 +773,14 @@
     }
 
     document.getElementById("btnRefresh").addEventListener("click", loadAtlas);
+    document.querySelectorAll("#tableViewTabs .view-tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#tableViewTabs .view-tab").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeTableView = btn.dataset.view || "all";
+        if (state.stats) renderTable();
+      });
+    });
     document.getElementById("btnExportCard").addEventListener("click", exportEditorialPng);
     document.getElementById("btnCsv").addEventListener("click", () => {
       const header = "cohort,name,dex,age_hours,liquidity_usd,volume_24h_usd,vol_to_liq,buy_share_pct,change_24h\n";

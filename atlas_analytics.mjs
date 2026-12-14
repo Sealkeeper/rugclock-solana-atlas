@@ -18,16 +18,30 @@ const HEADERS = {
   ...(API_KEY ? { "x-cg-pro-api-key": API_KEY } : {}),
 };
 
-async function fetchJson(path) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 9000);
-  try {
-    const res = await fetch(`${API_BASE}${path}`, { headers: HEADERS, signal: ctrl.signal });
-    if (!res.ok) throw new Error(`CoinGecko HTTP ${res.status}`);
-    return await res.json();
-  } finally {
-    clearTimeout(t);
+async function fetchJson(path, retries = 3) {
+  let lastErr;
+  for (let attempt = 0; attempt < retries; attempt++) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 9000);
+    try {
+      const res = await fetch(`${API_BASE}${path}`, { headers: HEADERS, signal: ctrl.signal });
+      if (res.status === 429 && attempt < retries - 1) {
+        clearTimeout(t);
+        await new Promise((r) => setTimeout(r, 2500 * (attempt + 1)));
+        continue;
+      }
+      if (!res.ok) throw new Error(`CoinGecko HTTP ${res.status}`);
+      return await res.json();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries - 1) {
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      }
+    } finally {
+      clearTimeout(t);
+    }
   }
+  throw lastErr || new Error("CoinGecko fetch failed");
 }
 
 async function solanaRpc(method, params = []) {
@@ -148,12 +162,13 @@ export function computeAtlasStats(trendingPools, newPools, rpcTelemetry = {}) {
 }
 
 export async function fetchLiveSolanaAtlas() {
-  const [trendJson, newJson, epochInfo, perfSamples] = await Promise.all([
+  const [trendJson, epochInfo, perfSamples] = await Promise.all([
     fetchJson("/networks/solana/trending_pools?page=1"),
-    fetchJson("/networks/solana/new_pools?page=1"),
     solanaRpc("getEpochInfo").catch(() => null),
     solanaRpc("getRecentPerformanceSamples", [3]).catch(() => []),
   ]);
+  await new Promise((r) => setTimeout(r, 1200));
+  const newJson = await fetchJson("/networks/solana/new_pools?page=1");
 
   const trending = (trendJson?.data || []).map((x) => normalizePool(x, "trending"));
   const fresh = (newJson?.data || []).map((x) => normalizePool(x, "new"));
@@ -167,16 +182,15 @@ export async function fetchLiveSolanaAtlas() {
     }
   }
 
-  // Parallel-audit up to 8 unique base SPL mints from new launches via getAccountInfo (jsonParsed)
+  // Batch-audit up to 8 unique base SPL mints from new launches via getMultipleAccounts (jsonParsed)
   const newMints = [...new Set(fresh.map((p) => p.baseMint).filter((m) => m && m.length >= 32))].slice(0, 8);
   let mintAudit = { auditedMints: 0, activeMintAuthCount: 0, activeFreezeAuthCount: 0 };
   if (newMints.length) {
-    const results = await Promise.all(
-      newMints.map((m) => solanaRpc("getAccountInfo", [m, { encoding: "jsonParsed" }]).catch(() => null))
-    );
+    const batch = await solanaRpc("getMultipleAccounts", [newMints, { encoding: "jsonParsed" }]).catch(() => null);
+    const list = Array.isArray(batch?.value) ? batch.value : [];
     let activeM = 0, activeF = 0, ok = 0;
-    for (const r of results) {
-      const info = r?.value?.data?.parsed?.info;
+    for (const acct of list) {
+      const info = acct?.data?.parsed?.info;
       if (!info) continue;
       ok++;
       if (info.mintAuthority) activeM++;
